@@ -1,0 +1,1 @@
+ALTER TABLE `usuarios` MODIFY COLUMN `tipo` enum('admin','cliente','revendedor') NOT NULL DEFAULT 'cliente';

@@ -1,0 +1,1 @@
+ALTER TABLE `usuarios` ADD `whatsapp` varchar(32);
