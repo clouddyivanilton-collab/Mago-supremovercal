@@ -1,5 +1,3 @@
-import { createApiApp } from "../server/_core/apiApp";
+import { vercelHandler } from "../server/_core/vercelHandler";
 
-// A Vercel encaminha /api/* para este Express serverless.
-const app = createApiApp();
-export default app;
+export default vercelHandler;
