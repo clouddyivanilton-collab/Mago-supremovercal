@@ -4,7 +4,13 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { obterUsuarioDaRequisicao } from "../auth";
+import {
+  autenticar,
+  criarSessaoParaUsuario,
+  encerrarSessaoCookie,
+  obterUsuarioDaRequisicao,
+  sairDaSessao,
+} from "../auth";
 import { POSTER_HOSTS } from "../filmes";
 import { converterWebmParaMp4Buffer } from "../video";
 
@@ -18,6 +24,46 @@ export function createApiApp() {
   app.use(express.json({ limit: "85mb" }));
   app.use(express.urlencoded({ limit: "85mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.post("/api/login", async (req, res, next) => {
+    try {
+      const usuario = String(req.body?.usuario ?? req.body?.username ?? "").trim();
+      const senha = String(req.body?.senha ?? req.body?.password ?? "");
+      if (!usuario || !senha) {
+        res.status(400).json({ error: "Informe o usuário e a senha" });
+        return;
+      }
+      const { erro, conta } = await autenticar(usuario, senha);
+      if (erro || !conta) {
+        res.status(401).json({ error: erro ?? "Usuário ou senha incorretos" });
+        return;
+      }
+      const token = await criarSessaoParaUsuario(req, res, conta.id);
+      res.status(200).json({
+        id: conta.id,
+        usuario: conta.usuario,
+        nome: conta.nome,
+        tipo: conta.tipo,
+        bloqueado: conta.bloqueado,
+        criado: conta.criado,
+        token,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.get("/api/me", async (req, res) => {
+    const usuario = await obterUsuarioDaRequisicao(req).catch(() => null);
+    if (!usuario) {
+      res.status(401).json({ error: "Não autenticado" });
+      return;
+    }
+    res.json(usuario);
+  });
+  app.post("/api/logout", async (req, res) => {
+    await sairDaSessao(req).catch(() => undefined);
+    encerrarSessaoCookie(req, res);
+    res.json({ success: true });
+  });
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
@@ -56,5 +102,15 @@ export function createApiApp() {
 
   registerOAuthRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
+
+  // Nunca devolver o HTML padrão do Express para uma chamada da API.
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Rota de API não encontrada" });
+  });
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const mensagem = error instanceof Error ? error.message : "Erro interno da API";
+    if (res.headersSent) return;
+    res.status(500).json({ error: mensagem });
+  });
   return app;
 }

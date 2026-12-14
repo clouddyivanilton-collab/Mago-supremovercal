@@ -10,6 +10,22 @@ const scrypt = promisify(scryptCallback);
 export const SESSION_COOKIE = "mago_session";
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const KEY_LENGTH = 64;
+const FALLBACK_SESSION_SECRET = "mago-supremo-vercel-sem-banco-2026";
+
+/**
+ * Vercel-only fallback. It is intentionally used only when DATABASE_URL is
+ * absent, so an installation with a real database keeps the normal behavior.
+ * Accounts are fixed because serverless instances do not provide durable
+ * storage without an external database.
+ */
+export const USUARIOS_FIXOS = [
+  { id: 1, usuario: "mago", nome: "Mago Supremo", senha: "mago123", tipo: "admin" as const },
+  { id: 2, usuario: "samira", nome: "Samira", senha: "Samira1234", tipo: "revendedor" as const },
+] as const;
+
+export function modoSemBanco(): boolean {
+  return !String(process.env.DATABASE_URL ?? "").trim();
+}
 
 /** Admin created automatically the first time the app runs on an empty database. */
 export const ADMIN_PADRAO = { usuario: "admin", senha: "mago123" } as const;
@@ -53,6 +69,44 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+function usuarioFixoComoConta(usuario: (typeof USUARIOS_FIXOS)[number]): Usuario {
+  const agora = new Date();
+  return {
+    id: usuario.id,
+    usuario: usuario.usuario,
+    nome: usuario.nome,
+    senhaHash: "",
+    tipo: usuario.tipo,
+    bloqueado: false,
+    logoData: null,
+    logoAtiva: true,
+    logoPosicao: "inferior-direita",
+    logoTamanho: 18,
+    whatsapp: null,
+    criado: agora,
+    atualizado: agora,
+  } as Usuario;
+}
+
+function criarTokenSemBanco(usuarioId: number): string {
+  const expiraEm = Date.now() + SESSION_TTL_MS;
+  const payload = `${usuarioId}.${expiraEm}`;
+  return `fallback.${payload}.${hashToken(`${payload}.${FALLBACK_SESSION_SECRET}`)}`;
+}
+
+function usuarioDoTokenSemBanco(token: string): UsuarioPublico | null {
+  const partes = token.split(".");
+  if (partes.length !== 4 || partes[0] !== "fallback") return null;
+  const usuarioId = Number(partes[1]);
+  const expiraEm = Number(partes[2]);
+  const assinatura = partes[3];
+  if (!Number.isInteger(usuarioId) || !Number.isFinite(expiraEm) || expiraEm < Date.now()) return null;
+  const esperado = hashToken(`${partes[1]}.${partes[2]}.${FALLBACK_SESSION_SECRET}`);
+  if (assinatura.length !== esperado.length || !timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperado))) return null;
+  const conta = USUARIOS_FIXOS.find(item => item.id === usuarioId);
+  return conta ? paraUsuarioPublico(usuarioFixoComoConta(conta)) : null;
+}
+
 function ehLocalhost(req: Request): boolean {
   const host = (req.headers.host ?? "").toLowerCase();
   return host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.startsWith("[::1]");
@@ -70,6 +124,11 @@ export function opcoesCookieSessao(req: Request): CookieOptions {
 }
 
 export async function criarSessaoParaUsuario(req: Request, res: Response, usuarioId: number): Promise<string> {
+  if (modoSemBanco()) {
+    const token = criarTokenSemBanco(usuarioId);
+    res.cookie(SESSION_COOKIE, token, opcoesCookieSessao(req));
+    return token;
+  }
   const token = randomBytes(32).toString("hex");
   const expiraEm = new Date(Date.now() + SESSION_TTL_MS);
   await criarSessao(hashToken(token), usuarioId, expiraEm);
@@ -100,6 +159,7 @@ export async function obterUsuarioDaRequisicao(req: Request): Promise<UsuarioPub
   try {
     const token = tokenDaRequisicao(req);
     if (!token) return null;
+    if (modoSemBanco()) return usuarioDoTokenSemBanco(token);
     const sessao = await buscarSessao(hashToken(token));
     if (!sessao) return null;
     if (new Date(sessao.expiraEm).getTime() < Date.now()) {
@@ -123,6 +183,7 @@ export async function obterUsuarioDaRequisicao(req: Request): Promise<UsuarioPub
 
 export async function sairDaSessao(req: Request): Promise<void> {
   const token = tokenDaRequisicao(req);
+  if (modoSemBanco()) return;
   if (token) await excluirSessao(hashToken(token));
 }
 
@@ -134,6 +195,10 @@ let adminGarantido = false;
  */
 export async function garantirAdminInicial(): Promise<void> {
   if (adminGarantido) return;
+  if (modoSemBanco()) {
+    adminGarantido = true;
+    return;
+  }
   try {
     const total = await contarUsuarios();
     if (total === 0) {
@@ -148,6 +213,11 @@ export async function garantirAdminInicial(): Promise<void> {
 }
 
 export async function autenticar(usuario: string, senha: string): Promise<{ erro?: string; conta?: Usuario }> {
+  if (modoSemBanco()) {
+    const conta = USUARIOS_FIXOS.find(item => item.usuario.toLowerCase() === usuario.trim().toLowerCase());
+    if (!conta || conta.senha !== senha) return { erro: "Usuário ou senha incorretos" };
+    return { conta: usuarioFixoComoConta(conta) };
+  }
   await garantirAdminInicial();
   const conta = await getUsuarioPorNome(usuario.trim());
   if (!conta) return { erro: "Usuário ou senha incorretos" };

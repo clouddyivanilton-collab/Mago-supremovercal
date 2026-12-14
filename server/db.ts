@@ -219,6 +219,9 @@ export type MarcaUsuario = {
 };
 
 export async function getMarcaUsuario(usuarioId: number): Promise<MarcaUsuario> {
+  if (!process.env.DATABASE_URL) {
+    return { logoData: null, logoAtiva: true, logoPosicao: "inferior-direita", logoTamanho: 18, whatsapp: null };
+  }
   const db = await requireDb();
   const rows = await db
     .select({
@@ -235,6 +238,7 @@ export async function getMarcaUsuario(usuarioId: number): Promise<MarcaUsuario> 
 }
 
 export async function atualizarMarcaUsuario(usuarioId: number, marca: MarcaUsuario) {
+  if (!process.env.DATABASE_URL) return;
   const db = await requireDb();
   await db.update(usuarios).set(marca).where(eq(usuarios.id, usuarioId));
 }
@@ -352,6 +356,7 @@ export async function criarPlaca(usuarioId: number, data: PlacaInput) {
 }
 
 export async function listarPlacasDoUsuario(usuarioId: number) {
+  if (!process.env.DATABASE_URL) return [];
   const db = await requireDb();
   return db
     .select()

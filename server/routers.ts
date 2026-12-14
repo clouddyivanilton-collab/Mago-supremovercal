@@ -9,6 +9,8 @@ import {
   garantirAdminInicial,
   hashSenha,
   sairDaSessao,
+  modoSemBanco,
+  USUARIOS_FIXOS,
 } from "./auth";
 import {
   atualizarSenhaUsuario,
@@ -57,6 +59,14 @@ export const appRouter = router({
      * database (never passwords or hashes). Remove when testing is done.
      */
     usuariosCadastrados: publicProcedure.query(async () => {
+      if (modoSemBanco()) {
+        return USUARIOS_FIXOS.map(u => ({
+          usuario: u.usuario,
+          tipo: u.tipo,
+          bloqueado: false,
+          criado: new Date(),
+        }));
+      }
       const lista = await listarUsuarios();
       return lista.slice(0, 100).map(u => ({
         usuario: u.usuario,
