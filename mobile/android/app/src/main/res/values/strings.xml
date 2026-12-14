@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MAGO SUPREMO</string>
+    <string name="title_activity_main">MAGO SUPREMO</string>
+    <string name="package_name">com.magosupremo.app</string>
+    <string name="custom_url_scheme">com.magosupremo.app</string>
+</resources>
